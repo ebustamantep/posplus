@@ -76,7 +76,7 @@ class modPOSPlus extends DolibarrModules
 		$this->editor_squarred_logo = '';					// Must be image filename into the module/img directory followed with @modulename. Example: 'myimage.png@posplus'
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '1.2.8';
+		$this->version = '1.2.9';
 		// Url to the file with your last numberversion of this module
 		//$this->url_last_version = 'http://www.example.com/versionmodule.txt';
 
@@ -183,6 +183,10 @@ class modPOSPlus extends DolibarrModules
 			6 => array('POSPLUS_CASHCOUNT', 'chaine', '1', 'Cash count by shift (opening, cash in/out, report X / Z)', 1, 'current', 0),
 			7 => array('POSPLUS_CASHCOUNT_BLIND', 'chaine', '1', 'Blind cash count: the cashier does not see the expected amounts', 1, 'current', 0),
 			8 => array('POSPLUS_PAYMENT_REF_REQUIRED', 'chaine', '1', 'Ask the payment reference (confirmation number) for every non-cash payment', 1, 'current', 0),
+			// Server time zone of Dolibarr (conf.class.php calls date_default_timezone_set with it).
+			// Only created when it does not exist yet, so a value already set is kept; it is not
+			// deleted when the module is disabled.
+			9 => array('MAIN_SERVER_TZ', 'chaine', 'America/Caracas', 'Server time zone (set by POSPlus on activation)', 1, 'current', 0),
 		);
 
 		// Some keys to add into the overwriting translation tables

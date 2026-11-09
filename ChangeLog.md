@@ -1,5 +1,16 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.9
+
+### Actualizar desde la 1.2.8
+
+Reemplazar la carpeta `custom/posplus` y **desactivar y volver a activar el módulo** para que se cree la zona horaria.
+
+### Zona horaria del servidor
+
+- Al activar el módulo se crea la constante global `MAIN_SERVER_TZ` con el valor `America/Caracas`: Dolibarr la usa para fijar la zona horaria de PHP (fechas y horas del servidor).
+- Solo se crea si no existe: una zona ya configurada se respeta. No se borra al desactivar el módulo.
+
 ## 1.2.8
 
 ### Actualizar desde la 1.2.7
