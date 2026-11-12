@@ -412,7 +412,112 @@ $(document).ready(function() {
 });
 </script>';
 
+		if (getDolGlobalInt('POSPLUS_NUMPAD_KEYBOARD', 1)) {
+			$this->resprints .= $this->getNumpadKeyboardJs();
+		}
+
 		return 0;
+	}
+
+	/**
+	 * JS that lets the physical numeric keypad drive the on-screen pad of TakePOS (function
+	 * Edit() of takepos/index.php) on the selected line. Only the keys of the numeric keypad
+	 * (event.code Numpad...) are used: the digits of the top row stay for the search field,
+	 * so the barcode scanner and the search by reference work as before. The keys are taken
+	 * only when a line is selected, the search field is empty and no popup is open.
+	 *   0-9 .   type the number          Enter   confirm (quantity, price or discount)
+	 *   +       quantity                 *       price (when allowed)
+	 *   /       line discount (allowed)  Backspace  delete the last digit    Esc  cancel
+	 *
+	 * @return string HTML with the script
+	 */
+	private function getNumpadKeyboardJs()
+	{
+		global $langs;
+
+		$hint = dol_escape_js($langs->trans('PosplusNumpadKeyHint'));
+
+		return '<script>
+$(document).ready(function() {
+	// Show the key of each action on the buttons of the pad.
+	$("#qty").attr("title", "'.$hint.' +");
+	$("#price").attr("title", "'.$hint.' *");
+	$("#reduction").attr("title", "'.$hint.' /");
+
+	var posplusNumpadHandled = {};
+
+	function posplusNumpadTargetOk(t) {
+		if (!t || !t.tagName) { return true; }
+		if (t.id === "search") { return $(t).val() === ""; } // a search being typed keeps its keys
+		var tag = t.tagName.toLowerCase();
+		if (tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable) { return false; }
+		return true;
+	}
+
+	function posplusNumpadAllowed(sel) {
+		var btn = $(sel);
+		return btn.length > 0 && !btn.prop("disabled") && btn.is(":visible");
+	}
+
+	// Returns the function to run for the key, or null to leave the key to the browser.
+	function posplusNumpadAction(e) {
+		if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) { return null; } // Alt+numpad = character codes
+		if (typeof Edit !== "function" || typeof editnumber === "undefined") { return null; }
+		if (typeof selectedline === "undefined" || !(parseInt(selectedline, 10) > 0)) { return null; }
+		if ($("#colorbox").is(":visible")) { return null; }
+		if (!posplusNumpadTargetOk(e.target)) { return null; }
+
+		var code = e.code || "";
+		var pending = (editnumber !== "");
+
+		if (code.indexOf("Numpad") === 0 && /^[0-9]$/.test(e.key)) {
+			return function() { Edit(e.key); };
+		}
+		if ((code === "NumpadDecimal" || code === "NumpadComma") && (e.key === "." || e.key === ",")) {
+			return function() { if (editnumber.indexOf(".") < 0) { Edit("."); } };
+		}
+		if ((code === "NumpadEnter" || e.key === "Enter") && pending) {
+			return function() {
+				Edit(editaction);
+				editaction = "qty"; // the next number typed is a quantity again
+			};
+		}
+		if (code === "NumpadAdd") {
+			return function() { Edit("qty"); };
+		}
+		if (code === "NumpadMultiply" && posplusNumpadAllowed("#price")) {
+			return function() { Edit("p"); };
+		}
+		if (code === "NumpadDivide" && posplusNumpadAllowed("#reduction")) {
+			return function() { Edit("r"); };
+		}
+		if (e.key === "Backspace" && pending) {
+			return function() { editnumber = editnumber.slice(0, -1); Edit(""); };
+		}
+		if (e.key === "Escape" && (pending || editaction !== "qty")) {
+			return function() { Edit("c"); editaction = "qty"; };
+		}
+		return null;
+	}
+
+	// Capture phase: the key must not reach the search field (its onkeyup would search).
+	document.addEventListener("keydown", function(e) {
+		var action = posplusNumpadAction(e);
+		if (action === null) { return; }
+		e.preventDefault();
+		e.stopPropagation();
+		posplusNumpadHandled[e.code] = true;
+		action();
+	}, true);
+	document.addEventListener("keyup", function(e) {
+		if (posplusNumpadHandled[e.code]) {
+			delete posplusNumpadHandled[e.code];
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}, true);
+});
+</script>';
 	}
 
 	/**

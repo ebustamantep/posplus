@@ -97,6 +97,7 @@ $formSetup->newItem('DESCUENTO_LINEA')->setAsYesNo();	// Allow/disable the line 
 $formSetup->newItem('VENTA_DIVIDIDA')->setAsYesNo();	// Show/hide the split sale button in TakePOS
 $formSetup->newItem('PRODUCTO_LIBRE')->setAsYesNo();	// Show/hide the free zone (free product) button in TakePOS
 $formSetup->newItem('POSPLUS_PAYMENT_REF_REQUIRED')->setAsYesNo();	// Ask the reference of every payment but cash
+$formSetup->newItem('POSPLUS_NUMPAD_KEYBOARD')->setAsYesNo();	// Physical numeric keypad drives the pad of TakePOS
 
 // Cash count by shift (opening, cash in/out, report X / Z)
 $formSetup->newItem('PosplusCashCountSection')->setAsTitle();

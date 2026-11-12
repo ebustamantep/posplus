@@ -1,5 +1,18 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.10
+
+### Actualizar desde la 1.2.9
+
+Reemplazar la carpeta `custom/posplus`. La opción nueva viene encendida aunque no se reactive el módulo (reactivarlo solo crea la constante para verla en la configuración).
+
+### Teclado numérico en el TPV
+
+- Con una línea seleccionada (la del producto recién agregado queda seleccionada sola), el teclado numérico físico maneja el pad de TakePOS: números y punto (o coma) escriben, **Intro** confirma, **+** cantidad, **\*** precio, **/** descuento de línea, **Retroceso** borra la última cifra y **Esc** cancela.
+- Precio y descuento solo si están permitidos (MODIFICAR_PRECIO, DESCUENTO_LINEA). Tras confirmar un precio o un descuento, el siguiente número vuelve a ser una cantidad.
+- Solo se usan las teclas del teclado numérico: la fila de números de arriba y el lector de códigos de barras siguen yendo a la búsqueda. No actúa si la búsqueda tiene texto, si hay un popup abierto, si el cursor está en otro campo o con Alt + números.
+- Opción `POSPLUS_NUMPAD_KEYBOARD` en la configuración del módulo (encendida por defecto).
+
 ## 1.2.9
 
 ### Actualizar desde la 1.2.8

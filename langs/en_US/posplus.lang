@@ -104,6 +104,8 @@ MODIFICAR_PRECIO = Modify price
 VENTA_DIVIDIDA = Split sale
 PRODUCTO_LIBRE = Free text product
 POSPLUS_PAYMENT_REF_REQUIRED = Ask the reference (confirmation number) of every non-cash payment (account of type Cash)
+POSPLUS_NUMPAD_KEYBOARD = Use the numeric keypad in the POS on the selected line: digits and point, Enter confirms, + quantity, * price, / discount, Backspace deletes, Esc cancels
+PosplusNumpadKeyHint = Numeric keypad:
 
 # Cash in foreign currencies (set up at activation)
 PosplusFxSection = Cash in foreign currencies
