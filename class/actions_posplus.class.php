@@ -416,7 +416,87 @@ $(document).ready(function() {
 			$this->resprints .= $this->getNumpadKeyboardJs();
 		}
 
+		if (getDolGlobalInt('POSPLUS_PRODUCT_TOOLTIP', 1)) {
+			$this->resprints .= $this->getProductTooltipJs();
+		}
+
 		return 0;
+	}
+
+	/**
+	 * JS that puts on each product of the grid of TakePOS a tooltip with the reference, the
+	 * barcode and the full label (the label of the tile is cut by its size). The core only
+	 * sets "Ref - Barcode" on the image, and not when changing page (MoreProducts), so the
+	 * tooltip is built from the answers of takepos/ajax/ajax.php (getProducts and search):
+	 * the ajaxComplete event comes after the core has filled the tiles, whatever the caller.
+	 *
+	 * @return string HTML with the script
+	 */
+	private function getProductTooltipJs()
+	{
+		global $langs;
+
+		$langs->loadLangs(array('main', 'products'));
+
+		$ref = dol_escape_js($langs->transnoentities('Ref').':');
+		$barcode = dol_escape_js($langs->transnoentities('Barcode').':');
+		$label = dol_escape_js($langs->transnoentities('Label').':');
+
+		return '<script>
+$(document).ready(function() {
+	function posplusProductTip(p) {
+		if (!p || p.object === "thirdparty") { return ""; }
+		var txt = function(v) { return (v === undefined || v === null) ? "" : String(v); };
+		var barcode = txt(p.barcode);
+		return "'.$ref.' " + txt(p.ref) + "\n'.$barcode.' " + (barcode !== "" ? barcode : "-") + "\n'.$label.' " + txt(p.label);
+	}
+
+	function posplusSetProductTip(idx, text) {
+		$("#prodiv" + idx + ", #proimg" + idx + ", #probutton" + idx).attr("title", text);
+	}
+
+	$(document).ajaxComplete(function(event, xhr, settings) {
+		var url = (settings && settings.url) ? String(settings.url) : "";
+		if (url.indexOf("/takepos/ajax/ajax.php") < 0) { return; }
+		var issearch = /[?&]action=search(&|$)/.test(url);
+		if (!issearch && !/[?&]action=getProducts(&|$)/.test(url)) { return; }
+
+		var data = xhr.responseJSON;
+		if (!Array.isArray(data)) {
+			try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+		}
+		if (!Array.isArray(data)) { return; }
+
+		var byid = {};
+		data.forEach(function(p) {
+			if (p && p.object !== "thirdparty") {
+				var id = (p.id !== undefined && p.id !== null) ? p.id : p.rowid;
+				if (id !== undefined && id !== null) { byid[String(id)] = p; }
+			}
+		});
+
+		$(".div5 div.wrapper2[id^=prodiv]").not(".arrow").each(function() {
+			var idx = this.id.substr(6);
+			if (!/^[0-9]+$/.test(idx)) { return; }
+			var rowid = String($(this).attr("data-rowid") || "");
+			if (rowid === "" || String($(this).attr("data-iscat")) === "1") {
+				posplusSetProductTip(idx, ""); // empty slot or category
+				return;
+			}
+			var p = null;
+			if (issearch) {
+				var slot = data[parseInt(idx, 10)]; // the search fills slot i with result i
+				if (slot && String(slot.rowid) === rowid) { p = slot; }
+			} else if (byid[rowid]) {
+				p = byid[rowid];
+			}
+			if (p) {
+				posplusSetProductTip(idx, posplusProductTip(p));
+			}
+		});
+	});
+});
+</script>';
 	}
 
 	/**

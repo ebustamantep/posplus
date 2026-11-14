@@ -103,6 +103,7 @@ PRODUCTO_LIBRE = Producto texto libre
 POSPLUS_PAYMENT_REF_REQUIRED = Pedir la referencia (número de confirmación) en todo cobro que no sea en efectivo (cuenta de tipo Caja)
 POSPLUS_NUMPAD_KEYBOARD = Usar el teclado numérico en el TPV sobre la línea seleccionada: números y punto, Intro confirma, + cantidad, * precio, / descuento, Retroceso borra, Esc cancela
 PosplusNumpadKeyHint = Teclado numérico:
+POSPLUS_PRODUCT_TOOLTIP = Al pasar el ratón sobre un producto del TPV, mostrar su referencia, código de barras y etiqueta completa
 
 # Cash in foreign currencies (set up at activation)
 PosplusFxSection = Efectivo en moneda extranjera

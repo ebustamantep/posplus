@@ -1,5 +1,17 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.11
+
+### Actualizar desde la 1.2.10
+
+Reemplazar la carpeta `custom/posplus`. La opción nueva viene encendida aunque no se reactive el módulo (reactivarlo solo crea la constante para verla en la configuración).
+
+### Datos del producto al pasar el ratón
+
+- Al poner el ratón sobre un producto del TPV aparece su **referencia**, su **código de barras** (o "-" si no tiene) y su **etiqueta completa**, aunque en la ficha se vea cortada.
+- Funciona sobre toda la ficha del producto (imagen, nombre y precio), al abrir una categoría, al pasar de página y en los resultados de la búsqueda.
+- Opción `POSPLUS_PRODUCT_TOOLTIP` en la configuración del módulo (encendida por defecto).
+
 ## 1.2.10
 
 ### Actualizar desde la 1.2.9

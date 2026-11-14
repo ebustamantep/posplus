@@ -76,7 +76,7 @@ class modPOSPlus extends DolibarrModules
 		$this->editor_squarred_logo = '';					// Must be image filename into the module/img directory followed with @modulename. Example: 'myimage.png@posplus'
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '1.2.10';
+		$this->version = '1.2.11';
 		// Url to the file with your last numberversion of this module
 		//$this->url_last_version = 'http://www.example.com/versionmodule.txt';
 
@@ -188,6 +188,7 @@ class modPOSPlus extends DolibarrModules
 			// deleted when the module is disabled.
 			9 => array('MAIN_SERVER_TZ', 'chaine', 'America/Caracas', 'Server time zone (set by POSPlus on activation)', 1, 'current', 0),
 			10 => array('POSPLUS_NUMPAD_KEYBOARD', 'chaine', '1', 'The physical numeric keypad drives the pad of TakePOS on the selected line', 1, 'current', 0),
+			11 => array('POSPLUS_PRODUCT_TOOLTIP', 'chaine', '1', 'Tooltip with reference, barcode and full label on the products of TakePOS', 1, 'current', 0),
 		);
 
 		// Some keys to add into the overwriting translation tables
