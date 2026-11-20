@@ -1,5 +1,16 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.12
+
+### Actualizar desde la 1.2.11
+
+Reemplazar la carpeta `custom/posplus`. No hace falta reactivar el módulo: la opción nueva viene apagada y el ticket sale igual que antes.
+
+### Ticket en negritas
+
+- Opción `POSPLUS_TICKET_BOLD` en la configuración del módulo, sección **Ticket impreso** (antes "Datos del cliente en el ticket"): **Imprimir todo el ticket en negritas**.
+- Apagada (por defecto): el ticket se imprime como hasta ahora. Encendida: todo el ticket (encabezado, cliente, líneas, totales, pagos y pie de página) sale en negritas, útil en impresoras térmicas de impresión clara.
+
 ## 1.2.11
 
 ### Actualizar desde la 1.2.10

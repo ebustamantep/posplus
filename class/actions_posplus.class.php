@@ -939,8 +939,10 @@ $(document).ready(function() {
 .tk .title { font-weight: bold; margin-top: 4px; }
 .tk .small { font-size: 0.9em; }
 .tk .upper { text-transform: uppercase; }
+.tk.tkbold, .tk.tkbold * { font-weight: bold; }
 </style>';
-		$out .= '<div class="tk">';
+		// Option POSPLUS_TICKET_BOLD: the whole ticket in bold (darker print on thermal printers)
+		$out .= '<div class="tk'.(getDolGlobalInt('POSPLUS_TICKET_BOLD') ? ' tkbold' : '').'">';
 
 		// ---- Company header ----
 		$companyid = ($mysoc->tva_intra ? $mysoc->tva_intra : $mysoc->idprof1);

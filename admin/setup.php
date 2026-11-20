@@ -113,6 +113,7 @@ $formSetup->newItem('POSPLUS_TICKET_SHIPPING_ADDRESS')->setAsYesNo();	// Print t
 $item = $formSetup->newItem('POSPLUS_TICKET_HIDE_PHONES')->setAsYesNo();
 $item->fieldParams['revertonoff'] = 1;
 $item->nameText = $langs->trans('PosplusTicketPrintPhones');
+$formSetup->newItem('POSPLUS_TICKET_BOLD')->setAsYesNo();	// Print the whole ticket in bold (off: ticket as usual)
 
 $setupnotempty = count($formSetup->items);
 
