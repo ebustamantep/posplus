@@ -88,6 +88,8 @@ PosplusPaidPartial = Partial payment recorded
 PosplusPayThisMode = Pay with this mode
 PosplusLocalCurrency = Local currency
 PosplusSessionCurrency = Customer currency
+PosplusFreezoneBadAmount = The amount is not a valid number.
+PosplusFreezoneRate = Rate: %s = %s
 PosplusInvoiceCurrency = Invoice currency
 PosplusRateOfInvoice = Rate of the invoice
 PosplusChangeToGive = Change to give back: %s. Continue?

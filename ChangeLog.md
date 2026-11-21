@@ -1,5 +1,18 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.13
+
+### Actualizar desde la 1.2.12
+
+Reemplazar la carpeta `custom/posplus` y refrescar el TPV (Ctrl+F5). No hace falta reactivar el módulo.
+
+### Producto libre en moneda local o en moneda del cliente
+
+- El botón **Producto de texto libre** del TPV abre el popup de POSPlus (`freezone.php`) en lugar del nativo: descripción, monto, OK e IVA como siempre, y una fila **Moneda** con la moneda principal ($) y la moneda del cliente elegida en el TPV (Bs).
+- El monto se escribe en cualquiera de las dos; debajo se ve en vivo el equivalente en la otra moneda y la tasa del día (la misma con la que POSPlus mantiene el borrador). Acepta 1.250,50, 1250,50 o 1250.50 (punto del teclado numérico); un monto que no es un número se avisa en vez de agregarse.
+- La línea la sigue creando la acción del propio TakePOS: un monto en Bs se envía en dólares con todos sus decimales, y la línea queda exactamente con los Bs escritos (probado con 309 montos, IVA 0/8/16 % y negativos; también como primera línea de un ticket nuevo).
+- Sin moneda del cliente (o igual a la principal) el popup es como el nativo, sin selector. Recuerda en el equipo la última moneda usada. Respeta la opción `PRODUCTO_LIBRE` (con el producto libre desactivado el popup queda bloqueado).
+
 ## 1.2.12
 
 ### Actualizar desde la 1.2.11

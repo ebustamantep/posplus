@@ -284,8 +284,18 @@ function PosplusPayPlus() {
 	$.colorbox({href: posplusPayUrl + "?place=" + place + "&invoiceid=" + invoiceid + "&token=" + posplusPayToken, width: "80%", height: "90%", transition: "none", iframe: "true", title: posplusPayTitle});
 }
 
+// Free product (POSPlus): amount in the main currency or in the customer currency of the session
+var posplusFreezoneUrl = "'.dol_escape_js(dol_buildpath('/posplus/freezone.php', 1)).'";
+var posplusFreezoneTitle = "'.dol_escape_js($langs->trans("FreeZone")).'";
+
 '.$cashsessionjs.'
 $(document).ready(function() {
+	// After the native FreeZone() of takepos/index.php is declared: the button opens our popup
+	window.FreeZone = function() {
+		var invoiceid = $("#invoiceid").val();
+		$.colorbox({href: posplusFreezoneUrl + "?place=" + encodeURIComponent(place) + "&invoiceid=" + encodeURIComponent(invoiceid) + "&token=" + encodeURIComponent(posplusPayToken), width: "80%", height: "55%", transition: "none", iframe: "true", title: posplusFreezoneTitle});
+	};
+
 	// The native button has onclick="CloseBill();". We point it to our popup, relabel it
 	// and style it green so the operator easily spots the payment action.
 	var btn = $("button[onclick*=\"CloseBill\"]");

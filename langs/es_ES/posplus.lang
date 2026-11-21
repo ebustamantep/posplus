@@ -85,6 +85,8 @@ PosplusPaidPartial = Pago parcial registrado
 PosplusPayThisMode = Pagar con este modo
 PosplusLocalCurrency = Moneda local
 PosplusSessionCurrency = Moneda del cliente
+PosplusFreezoneBadAmount = El monto no es un número válido.
+PosplusFreezoneRate = Tasa: %s = %s
 PosplusInvoiceCurrency = Moneda de la factura
 PosplusRateOfInvoice = Tasa de la factura
 PosplusChangeToGive = Vuelto a entregar: %s. ¿Continuar?
