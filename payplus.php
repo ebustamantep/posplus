@@ -99,6 +99,7 @@ if (!$user->hasRight('takepos', 'run')) {
 $place = (GETPOST('place', 'aZ09') ? GETPOST('place', 'aZ09') : '0'); // $place is id of table for Bar or Restaurant
 $invoiceid = GETPOSTINT('invoiceid');
 $terminal = posplus_get_terminal();
+$hookmanager->initHooks(array('pospluspay'));
 
 $invoice = new Facture($db);
 if ($invoiceid > 0) {
@@ -416,11 +417,31 @@ if ($showdelayed) {
 	print '<button type="button" class="payplus-btn-delayed" onclick="posplusDelayed()">'.$langs->trans('PosplusDelayed').'</button>';
 }
 
+$parameters = array(
+	'terminal' => $terminal,
+	'invoice' => $invoice,
+	'maincurrency' => $maincurrency,
+	'foreigncurrency' => $foreigncurrency,
+	'invoicerate' => $invoicerate,
+	'remaintopay' => $remaintopay,
+	'remaintopaymc' => $remaintopaymc,
+);
+$action = '';
+$reshook = $hookmanager->executeHooks('addMoreActionsButtons', $parameters, $invoice, $action);
+if ($reshook >= 0 && !empty($hookmanager->resPrint)) {
+	print $hookmanager->resPrint;
+}
+
 print '<div class="payplus-note" id="posplus_paid_note"></div>';
 
 print '<div class="payplus-btn-close">';
 print '<button type="button" onclick="parent.$.colorbox.close();">'.$langs->trans('Close').'</button>';
 print '</div>';
+
+$hookmanager->executeHooks('completePayment', $parameters, $invoice, $action);
+if (!empty($hookmanager->resPrint)) {
+	print $hookmanager->resPrint;
+}
 ?>
 
 </div>

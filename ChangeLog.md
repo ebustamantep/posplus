@@ -1,5 +1,15 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.14
+
+### Actualizar desde la 1.2.13
+
+Reemplazar la carpeta `custom/posplus` y refrescar el TPV (Ctrl+F5). No hace falta reactivar el módulo.
+
+### Hooks de extensión en la pantalla Pagar
+
+- `payplus.php` inicializa el contexto de hooks `pospluspay` y ejecuta `addMoreActionsButtons` y `completePayment` para permitir que módulos externos (como `QRpago`) integren botones y modales en la ventana de pago sin modificar archivos de `POSPlus`.
+
 ## 1.2.13
 
 ### Actualizar desde la 1.2.12
