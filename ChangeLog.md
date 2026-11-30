@@ -1,5 +1,17 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.15
+
+### Actualizar desde la 1.2.14
+
+Reemplazar la carpeta `custom/posplus` y refrescar el TPV (Ctrl+F5). No hace falta reactivar el módulo.
+
+### Conversión exacta de moneda desde TTC (div5, factura, producto libre y cobro)
+
+- **Listado de productos (`div5`):** calcula la segunda moneda desde el precio de 2 decimales mostrado en la ficha (`price_ttc_formated` / `price_formated`) para evitar diferencias con productos definidos sin IVA (`HT`) o multitarifas, y ahora también muestra la segunda moneda al paginar categorías (*Ver más*).
+- **Factura en pantalla (`invoice`) y cobro:** en modo `TTC` (`TAKEPOS_CHANGE_PRICE_HT = 0`) y con `MAIN_MAX_DECIMALS_UNIT = 2`, evita los recálculos del núcleo basados en `subprice` (`HT`) que degradaban el total en la segunda moneda (ej. `1,00 $ × 1000 = 997,60` o `999,98` Bs) al agregar la primera línea de un ticket nuevo, agrupar productos iguales, modificar cantidad, aplicar descuentos de línea/globales, cambiar de moneda o refrescar la tasa del borrador, así como en `update_price()` (`changeRoundingMode`) y al convertir moneda en el primer cobro (`PosplusPayment`).
+- **Producto libre (`freezone.php`) y cobro (`payplus.php`):** conserva el monto exacto en moneda extranjera incluso como primera línea de un ticket nuevo y usa redondeo consistente (`Number.EPSILON`).
+
 ## 1.2.14
 
 ### Actualizar desde la 1.2.13

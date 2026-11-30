@@ -390,8 +390,8 @@ class PosplusCashSession
 		$amountmain = null;
 		if ($currency != $conf->currency) {
 			require_once DOL_DOCUMENT_ROOT.'/multicurrency/class/multicurrency.class.php';
-			$tmp = MultiCurrency::getIdAndTxFromCode($this->db, $currency);
-			$rate = (float) (isset($tmp[1]) ? $tmp[1] : 0);
+			$tmp = MultiCurrency::getIdAndTxFromCode($this->db, $currency, dol_now());
+			$rate = (!empty($tmp[0]) && isset($tmp[1]) ? (float) $tmp[1] : 0);
 			if ($rate > 0) {
 				$amountmain = (float) price2num($amount / $rate, 'MT');
 			}

@@ -201,7 +201,9 @@ top_htmlhead('', '', 0, 0, array(), array('/takepos/css/pos.css.php'));
 	 * @return  {string}
 	 */
 	function posplusFzFormat(n) {
-		var parts = (Math.round(n * 100) / 100).toFixed(2).split('.');
+		var sign = (n < 0 ? -1 : 1);
+		var rounded = sign * Math.round((Math.abs(n) + Number.EPSILON) * 100) / 100;
+		var parts = rounded.toFixed(2).split('.');
 		var neg = parts[0].charAt(0) === '-';
 		var ints = (neg ? parts[0].substring(1) : parts[0]).replace(/\B(?=(\d{3})+(?!\d))/g, posplusFzThousand);
 		return (neg ? '-' : '') + ints + posplusFzDec + parts[1];
@@ -272,11 +274,15 @@ top_htmlhead('', '', 0, 0, array(), array('/takepos/css/pos.css.php'));
 			return;
 		}
 		var number = '';
+		var extra = '';
 		if (v !== null) {
 			number = (posplusFzCurrency === 'fx' && posplusFzRate > 0) ? (v / posplusFzRate).toFixed(10) : String(v);
+			if (posplusFzRate > 0) {
+				extra = '&posplus_fz_cur=' + encodeURIComponent(posplusFzCurrency) + (posplusFzCurrency === 'fx' ? '&posplus_fz_amount=' + encodeURIComponent((Math.round((Math.abs(v) + Number.EPSILON) * 100) / 100 * (v < 0 ? -1 : 1)).toFixed(2)) : '');
+			}
 		}
 		console.log("POSPlus free product: amount=" + v + " currency=" + posplusFzCurrency + " rate=" + posplusFzRate + " number sent=" + number);
-		parent.$("#poslines").load("<?php echo DOL_URL_ROOT; ?>/takepos/invoice.php?action=freezone&token=<?php echo newToken(); ?>&invoiceid=<?php echo (int) $invoiceid; ?>&place=<?php echo urlencode($place); ?>&number=" + encodeURIComponent(number) + "&tva_tx=" + encodeURIComponent(vatRate), {desc: jQuery("#desc").val()});
+		parent.$("#poslines").load("<?php echo DOL_URL_ROOT; ?>/takepos/invoice.php?action=freezone&token=<?php echo newToken(); ?>&invoiceid=<?php echo (int) $invoiceid; ?>&place=<?php echo urlencode($place); ?>&number=" + encodeURIComponent(number) + "&tva_tx=" + encodeURIComponent(vatRate) + extra, {desc: jQuery("#desc").val()});
 		parent.$.colorbox.close();
 	}
 

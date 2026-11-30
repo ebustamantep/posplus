@@ -239,8 +239,8 @@ function posplus_get_pending_invoice_currency($db, $invoice, $terminal)
 	}
 	$foreign = $ret['currencies'][0];
 	require_once DOL_DOCUMENT_ROOT.'/multicurrency/class/multicurrency.class.php';
-	$tmp = MultiCurrency::getIdAndTxFromCode($db, $foreign);
-	$rate = (float) (isset($tmp[1]) ? $tmp[1] : 0);
+	$tmp = MultiCurrency::getIdAndTxFromCode($db, $foreign, dol_now());
+	$rate = (!empty($tmp[0]) && isset($tmp[1]) ? (float) $tmp[1] : 0);
 	if ($rate <= 0) {
 		$ret['reason'] = 'norate'; // No rate: converting would record the foreign amounts at 1:1
 		$ret['currencies'] = array($foreign);
@@ -249,6 +249,265 @@ function posplus_get_pending_invoice_currency($db, $invoice, $terminal)
 	$ret['currency'] = $foreign;
 	$ret['rate'] = $rate;
 	return $ret;
+}
+
+/**
+ * Compute a line's foreign currency amounts from its TTC total in that currency, so TTC x rate
+ * stays exact regardless of MAIN_MAX_DECIMALS_UNIT (avoiding HT-based rounding drift).
+ *
+ * @param DoliDB       $db                  Database handler
+ * @param FactureLigne $line                Invoice line
+ * @param float        $target_total_ttc_mc Target total TTC in the foreign currency
+ * @param string       $code                Foreign currency code
+ * @return array{subprice:string,total_ht:string,total_tva:string,total_ttc:string}
+ */
+function posplus_calc_foreign_line_from_ttc($db, $line, $target_total_ttc_mc, $code)
+{
+	global $mysoc;
+
+	require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
+
+	$localtaxes_type = array(
+		isset($line->localtax1_type) ? $line->localtax1_type : '0',
+		isset($line->localtax1_tx) ? $line->localtax1_tx : 0,
+		isset($line->localtax2_type) ? $line->localtax2_type : '0',
+		isset($line->localtax2_tx) ? $line->localtax2_tx : 0,
+	);
+	$situation_percent = (isset($line->situation_percent) && $line->situation_percent !== '' ? (float) $line->situation_percent : 100);
+	$abs_total = abs((float) $target_total_ttc_mc);
+	$tab = calcul_price_total(1, $abs_total, 0, $line->tva_tx, $line->localtax1_tx, $line->localtax2_tx, 0, 'TTC', $line->info_bits, $line->product_type, $mysoc, $localtaxes_type, $situation_percent, 1, 0, $code);
+
+	$sign_total = ((float) $target_total_ttc_mc < 0 ? -1 : 1);
+	$total_ht = $sign_total * (float) $tab[0];
+	$total_tva = $sign_total * (float) $tab[1];
+	$total_ttc = $sign_total * (float) $tab[2];
+
+	$subprice = 0.0;
+	$factor = (float) $line->qty * (1 - ((float) $line->remise_percent / 100));
+	if (abs($factor) > 0.000000001) {
+		$unit_ttc_mc = abs((float) $target_total_ttc_mc / $factor);
+		$tab_u = calcul_price_total(1, $unit_ttc_mc, 0, $line->tva_tx, $line->localtax1_tx, $line->localtax2_tx, 0, 'TTC', $line->info_bits, $line->product_type, $mysoc, $localtaxes_type, 100, 1, 0, $code);
+		$sign_pu = ((float) $line->qty < 0 ? 1 : $sign_total);
+		$subprice = $sign_pu * (float) $tab_u[3];
+	}
+
+	return array(
+		'subprice' => price2num($subprice, 'MU', 1),
+		'total_ht' => price2num($total_ht, 'MT', 1),
+		'total_tva' => price2num($total_tva, 'MT', 1),
+		'total_ttc' => price2num($total_ttc, 'MT', 1),
+	);
+}
+
+/**
+ * Update only the multicurrency columns of an invoice line in the database from its
+ * target foreign TTC total. Leaves main-currency amounts untouched.
+ *
+ * @param DoliDB       $db                  Database handler
+ * @param FactureLigne $line                Invoice line
+ * @param float        $target_total_ttc_mc Target total TTC in the foreign currency
+ * @param int          $fk_multicurrency    Multicurrency rowid (0 for main currency)
+ * @param string       $code                Currency code
+ * @return int                              >0 if OK, <0 if KO
+ */
+function posplus_update_line_foreign_amounts($db, $line, $target_total_ttc_mc, $fk_multicurrency, $code)
+{
+	$mc = posplus_calc_foreign_line_from_ttc($db, $line, $target_total_ttc_mc, $code);
+
+	$sql = "UPDATE ".MAIN_DB_PREFIX."facturedet SET";
+	$sql .= " fk_multicurrency = ".((int) $fk_multicurrency).",";
+	$sql .= " multicurrency_code = '".$db->escape($code)."',";
+	$sql .= " multicurrency_subprice = ".((float) $mc['subprice']).",";
+	$sql .= " multicurrency_total_ht = ".((float) $mc['total_ht']).",";
+	$sql .= " multicurrency_total_tva = ".((float) $mc['total_tva']).",";
+	$sql .= " multicurrency_total_ttc = ".((float) $mc['total_ttc']);
+	$sql .= " WHERE rowid = ".((int) $line->id);
+	if (!$db->query($sql)) {
+		return -1;
+	}
+
+	$line->fk_multicurrency = (int) $fk_multicurrency;
+	$line->multicurrency_code = $code;
+	$line->multicurrency_subprice = (float) $mc['subprice'];
+	$line->multicurrency_total_ht = (float) $mc['total_ht'];
+	$line->multicurrency_total_tva = (float) $mc['total_tva'];
+	$line->multicurrency_total_ttc = (float) $mc['total_ttc'];
+
+	return 1;
+}
+
+/**
+ * Recompute invoice-level multicurrency totals by summing its lines in llx_facturedet.
+ * Avoids CommonObject::update_price() HT-based rounding drift when MAIN_MAX_DECIMALS_UNIT is low.
+ *
+ * @param DoliDB  $db      Database handler
+ * @param Facture $invoice Invoice object
+ * @return int             >0 if OK, <0 if KO
+ */
+function posplus_refresh_invoice_foreign_totals($db, $invoice)
+{
+	$sql = "SELECT COALESCE(SUM(multicurrency_total_ht), 0) AS ht,";
+	$sql .= " COALESCE(SUM(multicurrency_total_tva), 0) AS tva,";
+	$sql .= " COALESCE(SUM(multicurrency_total_ttc), 0) AS ttc";
+	$sql .= " FROM ".MAIN_DB_PREFIX."facturedet";
+	$sql .= " WHERE fk_facture = ".((int) $invoice->id)." AND product_type <> 9";
+	$resql = $db->query($sql);
+	if (!$resql) {
+		$invoice->error = $db->lasterror();
+		return -1;
+	}
+	$obj = $db->fetch_object($resql);
+	$ht = (float) ($obj ? $obj->ht : 0);
+	$tva = (float) ($obj ? $obj->tva : 0);
+	$ttc = (float) ($obj ? $obj->ttc : 0);
+	if (!empty($invoice->revenuestamp)) {
+		$ttc += (float) $invoice->revenuestamp * (float) $invoice->multicurrency_tx;
+	}
+
+	$ht = (float) price2num($ht, 'MT', 1);
+	$tva = (float) price2num($tva, 'MT', 1);
+	$ttc = (float) price2num($ttc, 'MT', 1);
+
+	$sqlu = "UPDATE ".MAIN_DB_PREFIX."facture SET";
+	$sqlu .= " multicurrency_total_ht = ".$ht.",";
+	$sqlu .= " multicurrency_total_tva = ".$tva.",";
+	$sqlu .= " multicurrency_total_ttc = ".$ttc;
+	$sqlu .= " WHERE rowid = ".((int) $invoice->id);
+	if (!$db->query($sqlu)) {
+		$invoice->error = $db->lasterror();
+		return -1;
+	}
+
+	$invoice->multicurrency_total_ht = $ht;
+	$invoice->multicurrency_total_tva = $tva;
+	$invoice->multicurrency_total_ttc = $ttc;
+
+	return 1;
+}
+
+/**
+ * Set the currency and rate of a draft POS invoice and recalculate all line foreign amounts
+ * directly from each line's main-currency TTC total (total_ttc * rate).
+ *
+ * @param DoliDB  $db      Database handler
+ * @param Facture $invoice Invoice object
+ * @param string  $code    Currency code
+ * @param float   $rate    Rate (0 = look up current rate for $code)
+ * @return int             >0 if OK, <0 if KO
+ */
+function posplus_set_invoice_currency_ttc($db, $invoice, $code, $rate = 0.0)
+{
+	global $conf;
+
+	if (!is_object($invoice) || empty($invoice->id) || (int) $invoice->status != Facture::STATUS_DRAFT) {
+		return -2;
+	}
+
+	require_once DOL_DOCUMENT_ROOT.'/multicurrency/class/multicurrency.class.php';
+
+	$fk_multicurrency = 0;
+	if ($code == $conf->currency) {
+		$rate = 1.0;
+	} else {
+		$tmp = MultiCurrency::getIdAndTxFromCode($db, $code, dol_now());
+		$fk_multicurrency = (!empty($tmp[0]) ? (int) $tmp[0] : 0);
+		if ($rate <= 0) {
+			$rate = ($fk_multicurrency > 0 && isset($tmp[1]) ? (float) $tmp[1] : 0.0);
+		}
+		if ($fk_multicurrency <= 0 || $rate <= 0) {
+			$invoice->error = 'Invalid multicurrency rate for '.$code;
+			return -1;
+		}
+	}
+
+	if (empty($invoice->lines)) {
+		$invoice->fetch_lines();
+	}
+
+	$db->begin();
+
+	$sql = "UPDATE ".MAIN_DB_PREFIX."facture SET";
+	$sql .= " fk_multicurrency = ".((int) $fk_multicurrency).",";
+	$sql .= " multicurrency_code = '".$db->escape($code)."',";
+	$sql .= " multicurrency_tx = ".((float) $rate);
+	$sql .= " WHERE rowid = ".((int) $invoice->id);
+	if (!$db->query($sql)) {
+		$invoice->error = $db->lasterror();
+		$db->rollback();
+		return -1;
+	}
+	$invoice->fk_multicurrency = $fk_multicurrency;
+	$invoice->multicurrency_code = $code;
+	$invoice->multicurrency_tx = (float) $rate;
+
+	if (!empty($invoice->lines)) {
+		foreach ($invoice->lines as $line) {
+			if (!empty($line->fk_remise_except)) {
+				continue; // Credit/deposit lines keep their historical amounts
+			}
+			$target_ttc_mc = (float) price2num((float) $line->total_ttc * (float) $rate, 'MT', 1);
+			if (posplus_update_line_foreign_amounts($db, $line, $target_ttc_mc, $fk_multicurrency, $code) < 0) {
+				$invoice->error = $db->lasterror();
+				$db->rollback();
+				return -1;
+			}
+		}
+	}
+
+	if (posplus_refresh_invoice_foreign_totals($db, $invoice) < 0) {
+		$db->rollback();
+		return -1;
+	}
+
+	$db->commit();
+	return 1;
+}
+
+/**
+ * Ensure a single invoice line's foreign-currency amounts match a target foreign TTC total
+ * (defaults to line->total_ttc * invoice->multicurrency_tx).
+ *
+ * @param DoliDB       $db                  Database handler
+ * @param Facture      $invoice             Invoice object
+ * @param FactureLigne $line                Line to sync
+ * @param float|null   $target_total_ttc_mc Explicit target TTC in foreign currency, or null to derive from total_ttc * rate
+ * @return int                              1 if updated, 0 if already matching/skipped, <0 on error
+ */
+function posplus_sync_line_ttc($db, $invoice, $line, $target_total_ttc_mc = null)
+{
+	global $conf;
+
+	if (!is_object($invoice) || empty($invoice->id) || !is_object($line) || empty($line->id) || !empty($line->fk_remise_except)) {
+		return 0;
+	}
+	$code = ($invoice->multicurrency_code ? $invoice->multicurrency_code : $conf->currency);
+	$rate = ($code == $conf->currency ? 1.0 : (float) $invoice->multicurrency_tx);
+	if ($rate <= 0) {
+		return 0;
+	}
+	if ($target_total_ttc_mc === null) {
+		$target_total_ttc_mc = (float) price2num((float) $line->total_ttc * $rate, 'MT', 1);
+	} else {
+		$target_total_ttc_mc = (float) price2num($target_total_ttc_mc, 'MT', 1);
+	}
+	$fk_multicurrency = (!empty($invoice->fk_multicurrency) ? (int) $invoice->fk_multicurrency : 0);
+
+	if (abs((float) $line->multicurrency_total_ttc - $target_total_ttc_mc) < 0.005 && $line->multicurrency_code == $code) {
+		return 0;
+	}
+
+	$db->begin();
+	if (posplus_update_line_foreign_amounts($db, $line, $target_total_ttc_mc, $fk_multicurrency, $code) < 0) {
+		$invoice->error = $db->lasterror();
+		$db->rollback();
+		return -1;
+	}
+	if (posplus_refresh_invoice_foreign_totals($db, $invoice) < 0) {
+		$db->rollback();
+		return -1;
+	}
+	$db->commit();
+	return 1;
 }
 
 /**

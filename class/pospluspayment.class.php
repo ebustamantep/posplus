@@ -206,7 +206,10 @@ class PosplusPayment
 		// modes in $ and in Bs can be mixed in any order.
 		$pending = posplus_get_pending_invoice_currency($db, $invoice, $terminal);
 		if ($pending['currency'] !== '') {
-			if ($invoice->setMulticurrencyCode($pending['currency']) < 0 || $invoice->fetch($invoice->id) <= 0) {
+			$rescur = (!getDolGlobalInt('TAKEPOS_CHANGE_PRICE_HT')
+				? posplus_set_invoice_currency_ttc($db, $invoice, $pending['currency'], $pending['rate'])
+				: $invoice->setMulticurrencyCode($pending['currency']));
+			if ($rescur < 0 || $invoice->fetch($invoice->id) <= 0) {
 				$errormsg = ($invoice->error ? $invoice->error : $langs->transnoentities('Error'));
 				$db->rollback();
 				return $this->fail($errormsg);

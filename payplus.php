@@ -461,12 +461,16 @@ if (!empty($hookmanager->resPrint)) {
 	var posplusModes = <?php echo json_encode($jsmodes); ?>;
 	var posplusChangeMsg = <?php echo json_encode($langs->transnoentities('PosplusChangeToGive', '%s')); ?>;
 
-	// Parse an amount string ("1.234,56" or "1234.56") into a float.
+	// Parse an amount string ("1.234,56", "1,234.56" or "1234.56") into a float.
 	function posplusParseAmount(str) {
 		if (!str) { return 0; }
 		str = String(str).replace(/\s/g, '');
 		if (str.indexOf(',') > -1 && str.indexOf('.') > -1) {
-			str = str.replace(/\./g, '').replace(',', '.');
+			if (str.lastIndexOf('.') > str.lastIndexOf(',')) {
+				str = str.replace(/,/g, '');
+			} else {
+				str = str.replace(/\./g, '').replace(',', '.');
+			}
 		} else if (str.indexOf(',') > -1) {
 			str = str.replace(',', '.');
 		}
@@ -484,7 +488,8 @@ if (!empty($hookmanager->resPrint)) {
 
 	// Round to 2 decimals.
 	function posplusRound(amount) {
-		return Math.round(amount * 100) / 100;
+		var sign = (amount < 0 ? -1 : 1);
+		return sign * Math.round((Math.abs(amount) + Number.EPSILON) * 100) / 100;
 	}
 
 	// Whether a mode takes its amount in the foreign currency of the invoice.
