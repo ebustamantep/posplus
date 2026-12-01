@@ -65,9 +65,14 @@ class ActionsPosplus extends CommonHookActions
 	protected $posplusLineIdsBefore = null;
 
 	/**
-	 * @var string Action recorded before core execution ('addline', 'freezone', or '')
+	 * @var string Action recorded before core execution ('addline', 'freezone', 'updateprice', or '')
 	 */
 	protected $posplusPendingAction = '';
+
+	/**
+	 * @var int Line id targeted by an updateprice action handled by core
+	 */
+	protected $posplusUpdatedLineId = 0;
 
 	/**
 	 * Constructor
@@ -417,8 +422,13 @@ function posplusFormatCurrency(amount) {
 }
 
 function posplusRound2(amount) {
+	var n = Math.abs(amount);
 	var sign = (amount < 0 ? -1 : 1);
-	return sign * Math.round((Math.abs(amount) + Number.EPSILON) * 100) / 100;
+	if (n < 1e-6) { return 0; }
+	if (n < 1e12 && String(n).indexOf("e") < 0) {
+		return sign * Number(Math.round(n + "e+2") + "e-2");
+	}
+	return sign * Math.round((n + 1e-9) * 100) / 100;
 }
 
 function posplusParseDisplayedPrice(formattedStr, fallbackNum) {
@@ -462,8 +472,30 @@ function posplusAppendSecondaryPrice(containerId, priceHt, priceTtc, withTax, fo
 	var converted = posplusConvertPrice(priceHt, priceTtc, withTax, formattedStr);
 	var sub = document.createElement("div");
 	sub.className = "productprice-sub";
+	sub.setAttribute("data-posplus-ht", String(priceHt));
+	sub.setAttribute("data-posplus-ttc", String(priceTtc));
+	sub.setAttribute("data-posplus-withtax", withTax ? "1" : "0");
+	sub.setAttribute("data-posplus-fmt", formattedStr ? String(formattedStr) : "");
 	sub.textContent = posplusFormatCurrency(converted);
 	el.appendChild(sub);
+}
+
+function posplusSyncGridRate(rate, code, symbol, decSep, thousandSep) {
+	if (!(rate > 0)) { return; }
+	var changed = (Math.abs(posplusMulticurrencyRate - rate) > 1e-9 || posplusMulticurrencyCode !== code || posplusMulticurrencySymbol !== symbol);
+	posplusMulticurrencyRate = rate;
+	posplusMulticurrencyCode = code;
+	posplusMulticurrencySymbol = symbol;
+	if (decSep !== undefined && decSep !== null && decSep !== "") { posplusDecSep = decSep; }
+	if (thousandSep !== undefined && thousandSep !== null) { posplusThousandSep = thousandSep; }
+	if (!changed) { return; }
+	$(".div5 .productprice-sub").each(function() {
+		var ht = parseFloat(this.getAttribute("data-posplus-ht"));
+		var ttc = parseFloat(this.getAttribute("data-posplus-ttc"));
+		var withTax = (this.getAttribute("data-posplus-withtax") !== "0");
+		var fmt = this.getAttribute("data-posplus-fmt") || "";
+		this.textContent = posplusFormatCurrency(posplusConvertPrice(ht, ttc, withTax, fmt));
+	});
 }
 
 // Fill secondary prices on category pagination (MoreProducts in takepos/index.php does not
@@ -916,7 +948,7 @@ $(document).ready(function() {
 	 */
 	public function completeTakePosInvoiceHeader($parameters, &$object, &$action, $hookmanager)
 	{
-		global $db, $langs, $conf, $user;
+		global $db, $langs, $conf, $mysoc, $user;
 
 		$this->resprints = '';
 
@@ -924,33 +956,98 @@ $(document).ready(function() {
 			return 0;
 		}
 
-		// Sync newly added addline/freezone lines to exact TTC foreign amounts before rendering
-		if (!getDolGlobalInt('TAKEPOS_CHANGE_PRICE_HT') && isModEnabled('multicurrency') && (int) $object->status == $object::STATUS_DRAFT && $this->posplusLineIdsBefore !== null && in_array($this->posplusPendingAction, array('addline', 'freezone'))) {
+		// Sync newly added/updated TakePOS lines to exact TTC main & foreign amounts before rendering
+		if (!getDolGlobalInt('TAKEPOS_CHANGE_PRICE_HT') && (int) $object->status == $object::STATUS_DRAFT && !empty($object->id)) {
 			dol_include_once('/posplus/lib/posplus.lib.php');
-			$sessioncurrency = (!empty($_SESSION["takeposcustomercurrency"]) ? $_SESSION["takeposcustomercurrency"] : '');
 			$changed = false;
-			if ($this->posplusPendingAction === 'freezone' && $sessioncurrency !== '' && $sessioncurrency != $conf->currency && $object->multicurrency_code != $sessioncurrency) {
-				$rate = $this->getPosCurrencyRate();
-				if ($rate > 0 && posplus_set_invoice_currency_ttc($this->db, $object, $sessioncurrency, $rate) > 0) {
-					$changed = true;
-				}
-			}
-			if ($object->multicurrency_code && $object->multicurrency_code != $conf->currency && (float) $object->multicurrency_tx > 0 && !empty($object->lines)) {
-				$usefx = ($this->posplusPendingAction === 'freezone' && GETPOST('posplus_fz_cur', 'aZ09') === 'fx' && GETPOST('posplus_fz_amount', 'alpha') !== '');
-				$fzamount = ($usefx ? (float) price2num(GETPOST('posplus_fz_amount', 'alpha'), 'MT') : null);
-				foreach ($object->lines as $newline) {
-					if (empty($this->posplusLineIdsBefore[(int) $newline->id])) {
-						if (posplus_sync_line_ttc($this->db, $object, $newline, $fzamount) > 0) {
-							$changed = true;
+
+			// Normalize newly added catalog product lines from displayed 2-decimal TTC price so qty > 1
+			// on HT-priced products (e.g. 3 x $2.67 = $8.01, not 3 x 2.30 * 1.16 = $8.00) matches div5.
+			if ($this->posplusLineIdsBefore !== null && $this->posplusPendingAction === 'addline' && !GETPOSTINT('ofppres') && !empty($object->lines)) {
+				require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+				require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+				$customer = new Societe($this->db);
+				if ((int) $object->socid > 0 && $customer->fetch((int) $object->socid) > 0) {
+					foreach ($object->lines as $newline) {
+						if (!empty($this->posplusLineIdsBefore[(int) $newline->id]) || empty($newline->fk_product) || !empty($newline->fk_remise_except)) {
+							continue;
 						}
+						$prod = new Product($this->db);
+						if ($prod->fetch((int) $newline->fk_product) > 0) {
+							$dataprice = $prod->getSellPrice($mysoc, $customer, 0);
+							if (abs((float) $newline->subprice - (float) $dataprice['pu_ht']) < 0.0001) {
+								$prod_ttc_2dec = (float) price2num($dataprice['pu_ttc'], 'MT');
+								$factor = (float) $newline->qty * (1 - ((float) $newline->remise_percent / 100));
+								$expected_ttc = (float) price2num($prod_ttc_2dec * $factor, 'MT');
+								if ($prod_ttc_2dec > 0 && abs((float) $newline->total_ttc - $expected_ttc) >= 0.005) {
+									if ($this->updateLineFromTtc($object, $newline, $newline->qty, $newline->remise_percent, $prod_ttc_2dec) > 0) {
+										$changed = true;
+									}
+								}
+							}
+						}
+					}
+					if ($changed) {
+						$object->fetch($object->id);
+						$changed = false;
 					}
 				}
 			}
+
+			if (isModEnabled('multicurrency')) {
+				$sessioncurrency = (!empty($_SESSION["takeposcustomercurrency"]) ? $_SESSION["takeposcustomercurrency"] : '');
+				if ($this->posplusPendingAction === 'freezone' && $sessioncurrency !== '' && $sessioncurrency != $conf->currency && $object->multicurrency_code != $sessioncurrency) {
+					$rate = $this->getPosCurrencyRate();
+					if ($rate > 0 && posplus_set_invoice_currency_ttc($this->db, $object, $sessioncurrency, $rate) > 0) {
+						$changed = true;
+					}
+				}
+				if ($object->multicurrency_code && $object->multicurrency_code != $conf->currency && (float) $object->multicurrency_tx > 0 && !empty($object->lines)) {
+					if ($this->posplusPendingAction === 'freezone' && $this->posplusLineIdsBefore !== null) {
+						$usefx = (GETPOST('posplus_fz_cur', 'aZ09') === 'fx' && GETPOST('posplus_fz_amount', 'alpha') !== '');
+						$fzamount = ($usefx ? (float) price2num(GETPOST('posplus_fz_amount', 'alpha'), 'MT') : null);
+						foreach ($object->lines as $newline) {
+							if (empty($this->posplusLineIdsBefore[(int) $newline->id])) {
+								if (posplus_sync_line_ttc($this->db, $object, $newline, $fzamount) > 0) {
+									$changed = true;
+								}
+							}
+						}
+					} elseif ($this->posplusPendingAction === 'updateprice' && $this->posplusUpdatedLineId > 0) {
+						foreach ($object->lines as $updline) {
+							if ((int) $updline->id === (int) $this->posplusUpdatedLineId && posplus_sync_line_ttc($this->db, $object, $updline) > 0) {
+								$changed = true;
+							}
+						}
+					}
+					if (posplus_sync_draft_product_lines_ttc($this->db, $object) > 0) {
+						$changed = true;
+					}
+				}
+			}
+
 			if ($changed) {
 				$object->fetch($object->id);
 			}
 			$this->posplusLineIdsBefore = null;
 			$this->posplusPendingAction = '';
+			$this->posplusUpdatedLineId = 0;
+		}
+
+		// Keep div5 rate in sync with div1 if rate changed in background without reloading index.php
+		$liverate = $this->getPosCurrencyRate();
+		if ($liverate > 0 && !empty($_SESSION["takeposcustomercurrency"])) {
+			$scur = $_SESSION["takeposcustomercurrency"];
+			$ssym = $langs->getCurrencySymbol($scur);
+			$sdec = $langs->transnoentitiesnoconv('SeparatorDecimal');
+			$stho = $langs->transnoentitiesnoconv('SeparatorThousand');
+			if ($stho == 'None') {
+				$stho = '';
+			} elseif ($stho == 'Space') {
+				$stho = ' ';
+			}
+			$jsonflags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+			$this->resprints .= '<script>if (typeof window.posplusSyncGridRate === "function") { window.posplusSyncGridRate('.((float) $liverate).', '.json_encode((string) $scur, $jsonflags).', '.json_encode((string) $ssym, $jsonflags).', '.json_encode((string) $sdec, $jsonflags).', '.json_encode((string) $stho, $jsonflags).'); }</script>';
 		}
 
 		$this->resprints .= $this->getInvoiceForeignAmountsJs($object);
@@ -1065,6 +1162,9 @@ $(document).ready(function() {
 					}
 				}
 				$this->posplusPendingAction = 'freezone';
+			} elseif ($action == 'updateprice') {
+				$this->posplusPendingAction = 'updateprice';
+				$this->posplusUpdatedLineId = GETPOSTINT('idline');
 			} elseif (in_array($action, array('addline', 'updateqty', 'updatereduction', 'update_reduction_global')) && is_object($object) && !empty($object->id) && (int) $object->status == $object::STATUS_DRAFT) {
 				$this->handleTtcLineAction($object, $action);
 			}
@@ -1137,39 +1237,49 @@ $(document).ready(function() {
 	 * Update an existing TakePOS line from its TTC unit price (instead of core's HT subprice)
 	 * so quantities, discounts and product grouping preserve exact main and foreign TTC totals.
 	 *
-	 * @param Facture      $invoice          Draft invoice
-	 * @param FactureLigne $line             Line to update
-	 * @param float        $newQty           New quantity
-	 * @param float        $newRemisePercent New discount percentage
-	 * @return int                           >0 if OK, <0 if KO
+	 * @param Facture      $invoice           Draft invoice
+	 * @param FactureLigne $line              Line to update
+	 * @param float        $newQty            New quantity
+	 * @param float        $newRemisePercent  New discount percentage
+	 * @param ?float       $overridePuTtcMain Optional explicit main-currency TTC unit price
+	 * @return int                            >0 if OK, <0 if KO
 	 */
-	protected function updateLineFromTtc($invoice, $line, $newQty, $newRemisePercent)
+	protected function updateLineFromTtc($invoice, $line, $newQty, $newRemisePercent, $overridePuTtcMain = null)
 	{
 		global $conf, $mysoc;
 
 		$factor = (float) $line->qty * (1 - ((float) $line->remise_percent / 100));
-		$pu_ttc_main = (abs($factor) > 0.000000001 ? ((float) $line->total_ttc / $factor) : 0.0);
+		if ($overridePuTtcMain !== null) {
+			$pu_ttc_main = (float) $overridePuTtcMain;
+		} else {
+			$pu_ttc_main = (abs($factor) > 0.000000001 ? ((float) $line->total_ttc / $factor) : 0.0);
 
-		if (!empty($line->fk_product)) {
-			require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
-			require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
-			$prod = new Product($this->db);
-			$customer = new Societe($this->db);
-			if ($prod->fetch((int) $line->fk_product) > 0 && $customer->fetch((int) $invoice->socid) > 0) {
-				$dataprice = $prod->getSellPrice($mysoc, $customer, 0);
-				$prod_ttc = (float) price2num($dataprice['pu_ttc'], 'MT');
-				$expected = (float) price2num($prod_ttc * $factor, 'MT');
-				if (abs((float) $line->total_ttc - $expected) < 0.005) {
-					$pu_ttc_main = $prod_ttc;
+			if (!empty($line->fk_product)) {
+				require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+				require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+				$prod = new Product($this->db);
+				$customer = new Societe($this->db);
+				if ($prod->fetch((int) $line->fk_product) > 0 && $customer->fetch((int) $invoice->socid) > 0) {
+					$dataprice = $prod->getSellPrice($mysoc, $customer, 0);
+					$prod_ttc = (float) price2num($dataprice['pu_ttc'], 'MT');
+					$expected = (float) price2num($prod_ttc * $factor, 'MT');
+					if (abs((float) $line->total_ttc - $expected) < 0.005) {
+						$pu_ttc_main = $prod_ttc;
+					}
 				}
 			}
 		}
 
 		$pu_ttc_mc = 0.0;
-		if ((float) $invoice->multicurrency_tx > 0 && $invoice->multicurrency_code && $invoice->multicurrency_code != $conf->currency) {
-			if (empty($line->fk_product) && abs((float) $line->multicurrency_total_ttc) > 0 && abs($factor) > 0.000000001) {
-				// Preserve exact foreign amount entered on a freezone line
+		$fxTargetMc = null;
+		$hasForeign = ((float) $invoice->multicurrency_tx > 0 && $invoice->multicurrency_code && $invoice->multicurrency_code != $conf->currency);
+		if ($hasForeign) {
+			$derivedFromMain = (float) price2num((float) $line->total_ttc * (float) $invoice->multicurrency_tx, 'MT', 1);
+			if (empty($line->fk_product) && abs((float) $line->multicurrency_total_ttc) > 0 && abs($factor) > 0.000000001 && abs((float) $line->multicurrency_total_ttc - $derivedFromMain) >= 0.005) {
+				// Preserve exact foreign amount entered on a foreign-currency freezone line
 				$pu_ttc_mc = (float) $line->multicurrency_total_ttc / $factor;
+				$newFactor = (float) $newQty * (1 - ((float) $newRemisePercent / 100));
+				$fxTargetMc = (float) price2num($pu_ttc_mc * $newFactor, 'MT', 1);
 			} else {
 				$pu_ttc_mc = $pu_ttc_main * (float) $invoice->multicurrency_tx;
 			}
@@ -1180,7 +1290,7 @@ $(document).ready(function() {
 			$vatratecode .= ' ('.$line->vat_src_code.')';
 		}
 
-		return $invoice->updateline(
+		$res = $invoice->updateline(
 			$line->id,
 			$line->desc,
 			$pu_ttc_main,
@@ -1205,6 +1315,18 @@ $(document).ready(function() {
 			$line->fk_unit,
 			$pu_ttc_mc
 		);
+		if ($res > 0 && $hasForeign) {
+			dol_include_once('/posplus/lib/posplus.lib.php');
+			$invoice->fetch($invoice->id);
+			foreach ($invoice->lines as $updline) {
+				if ((int) $updline->id === (int) $line->id) {
+					posplus_sync_line_ttc($this->db, $invoice, $updline, $fxTargetMc);
+					break;
+				}
+			}
+		}
+
+		return $res;
 	}
 
 	/**

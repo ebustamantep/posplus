@@ -1,5 +1,17 @@
 # CHANGELOG MODULE POSPLUS FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 1.2.16
+
+### Actualizar desde la 1.2.15
+
+Reemplazar la carpeta `custom/posplus` y refrescar el TPV (Ctrl+F5). No hace falta reactivar el módulo.
+
+### Consistencia completa de precios multimoneda entre div5 e invoice (div1)
+
+- **Productos sin IVA (`HT`) al agregar cantidad > 1 (`addline`):** normaliza el precio de línea usando el TTC de 2 decimales mostrado en la ficha de `div5` (evitando diferencias como `3 × $2,67 = $8,01 / 7.449,33 Bs` frente a `3 × 2,30 × 1,16 = $8,00 / 7.440,03 Bs`).
+- **Actualización de líneas y descuentos (`updateLineFromTtc` / `updateprice` / triggers):** sincroniza siempre los importes en moneda extranjera desde `total_ttc × tasa` tras modificar cantidad, aplicar descuentos de línea/globales, editar precio unitario o ante recálculos de otros módulos (como `OfertasPlus` o `CasheaPlus`).
+- **Tasa viva en `div5` y redondeo JS:** `posplusSyncGridRate()` actualiza los precios mostrados en `div5` si la tasa cambia en segundo plano sin recargar el TPV, y `posplusRound2()` corrige el redondeo a 2 decimales en montos grandes en JS.
+
 ## 1.2.15
 
 ### Actualizar desde la 1.2.14

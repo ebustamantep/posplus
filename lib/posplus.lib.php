@@ -511,6 +511,49 @@ function posplus_sync_line_ttc($db, $invoice, $line, $target_total_ttc_mc = null
 }
 
 /**
+ * Sync all product lines of a draft invoice so each line's foreign-currency amounts
+ * stay derived from its main-currency TTC total (total_ttc * multicurrency_tx).
+ * Keeps non-product lines (freezone FX lines, credit discounts) untouched.
+ *
+ * @param DoliDB  $db      Database handler
+ * @param Facture $invoice Draft invoice
+ * @return int             Number of lines updated (>= 0), or <0 on error
+ */
+function posplus_sync_draft_product_lines_ttc($db, $invoice)
+{
+	global $conf;
+
+	if (!is_object($invoice) || empty($invoice->id) || (int) $invoice->status != Facture::STATUS_DRAFT) {
+		return 0;
+	}
+	if (!isModEnabled('multicurrency') || empty($invoice->multicurrency_code) || $invoice->multicurrency_code == $conf->currency || (float) $invoice->multicurrency_tx <= 0) {
+		return 0;
+	}
+	if (empty($invoice->lines)) {
+		$invoice->fetch_lines();
+	}
+	if (empty($invoice->lines)) {
+		return 0;
+	}
+
+	$updated = 0;
+	foreach ($invoice->lines as $line) {
+		if (empty($line->fk_product) || !empty($line->fk_remise_except)) {
+			continue;
+		}
+		$res = posplus_sync_line_ttc($db, $invoice, $line);
+		if ($res < 0) {
+			return -1;
+		}
+		if ($res > 0) {
+			$updated++;
+		}
+	}
+
+	return $updated;
+}
+
+/**
  * Whether a bank account is a cash box (type "Cash"). A payment mode is handled as cash
  * when the account configured for it in TakePOS is a cash box, whatever its code and
  * currency (e.g. LIQ in the main currency, EFBS in bolivares): no extra setup needed.
